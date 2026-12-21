@@ -1,9 +1,7 @@
 #!/usr/bin/env nextflow
 nextflow.enable.dsl=2
 
-include { uncompressFastas as uncompressChangedFastas;
-          combineProteomes;
-          calculateGroupStats as calculatePeripheralStatsForTouched;
+include { calculateGroupStats as calculatePeripheralStatsForTouched;
           makeEmptyFile as makeEmptyFileForPeripheralStats;
           makeEmptyFile as makeEmptyFileForIntraGroupBlast;
           makeEmptyFile as makeEmptyFileForIntraResidualGroupBlast;
@@ -12,10 +10,8 @@ include { uncompressFastas as uncompressChangedFastas;
           mergeByGroupId as mergeResidualStatsByGroupId;
           mergeByGroupId as mergeIntraResidualGroupBlastByGroupId;
         } from './shared.nf'
-include { makeResidualAndPeripheralFastas as splitAssignedAndResidual;
-          createCompressedResidualFastaDir; makeCoreBestRepresentativesFasta; createIntraGroupBlastFile
+include { makeCoreBestRepresentativesFasta; createIntraGroupBlastFile
         } from './peripheral.nf'
-include { residualWorkflow } from './residual.nf'
 include { makeResidualBestRepresentativesFasta;
           calculateResidualGroupStats as calculateResidualStatsForTouched;
           createIntraResidualGroupBlastFile as createIntraResidualGroupBlastFileForTouched;
@@ -23,134 +19,20 @@ include { makeResidualBestRepresentativesFasta;
 
 
 /**
- * Filter the previous run's core+residual group files down to "stable"
- * membership: drop any member sequence belonging to a changed/removed
- * organism, using the persisted protein-to-organism map (not sequence-ID
- * parsing, since not every proteome source encodes organism in its IDs).
- *
- * @param fullGroupFile: previous run's core+peripheral groups (cached)
- * @param residualGroupFile: previous run's residual groups (cached)
- * @param proteinToOrganism: persisted protein-id -> organism-abbrev map (cached)
- * @param outdatedOrganisms: organisms to drop
- * @return stableGroups combined, filtered core+residual groups file
- * @return droppedMemberGroups groups that lost >=1 member (need a new best rep)
- */
-process filterStableGroups {
-  container = 'rdemko2332/orthofinder:latest'
-
-  publishDir "$params.outputDir", mode: "copy"
-
-  input:
-    path fullGroupFile
-    path residualGroupFile
-    path proteinToOrganism
-    path outdatedOrganisms
-
-  output:
-    path 'stableGroups.txt', emit: stableGroups
-    path 'droppedMemberGroups.txt', emit: droppedMemberGroups
-
-  script:
-    template 'filterStableGroups.bash'
-}
-
-
-/**
- * Drop an outdated organism's stale entries from the cached previous-run
- * proteome before it gets combined with this run's current proteomes.
- *
- * combineProteomes is a plain concatenation with no dedup -- without this
- * step, a reprocessed organism's old sequence IDs would sit alongside its
- * current ones in fullProteome.fasta/ortho<buildVersion>db.dmnd forever,
- * and a future incremental run's diamond best-hit search could return one
- * of those stale, no-longer-valid IDs as its answer.
- */
-process filterPreviousProteomeByOutdatedOrganisms {
-  container = 'rdemko2332/orthofinder:latest'
-
-  input:
-    path previousFullProteome
-    path proteinToOrganism
-    path outdatedOrganisms
-
-  output:
-    path 'filteredPreviousProteome.fasta'
-
-  script:
-    template 'filterProteomeByOutdatedOrganisms.bash'
-}
-
-
-/**
- * Diamond-search changed/removed/new-organism sequences against the cached,
- * pre-built full-proteome diamond database from the previous run -- no
- * database rebuild needed, since that cached .dmnd already indexes every
- * sequence in every stable group.
- */
-process incrementalDiamond {
-  container 'veupathdb/diamondsimilarity:1.0.0'
-
-  input:
-    path fasta
-    path database
-    val outputList
-
-  output:
-    path '*.out', emit: similarities
-    path fasta, emit: fasta
-
-  script:
-    template 'incrementalDiamondSimilarity.bash'
-}
-
-
-/**
- * Assign each sequence to whichever stable group (core or residual) its best
- * Diamond hit belongs to. A sequence whose best hit landed on a sequence that
- * was filtered out (outdated organism) is treated as no-hit, same as a
- * sequence with no hit at all.
- */
-process assignToStableGroups {
-  container = 'rdemko2332/orthofinder:latest'
-
-  input:
-    path diamondInput
-    path fasta
-    path stableGroups
-
-  output:
-    path 'groups.txt', emit: groups
-    path fasta, emit: fasta
-
-  script:
-    template 'assignToStableGroups.bash'
-}
-
-
-/**
- * Merge newly-assigned sequences into the filtered stable groups file.
- */
-process mergeAssignedIntoStableGroups {
-  container = 'rdemko2332/orthofinder:latest'
-
-  publishDir "$params.outputDir", mode: "copy"
-
-  input:
-    path stableGroups
-    path assignments
-
-  output:
-    path 'updatedStableGroups.txt'
-
-  script:
-    template 'mergeAssignedIntoStableGroups.bash'
-}
-
-
-/**
  * A group is "touched" -- and needs its best representative recomputed --
- * if it lost a member (filterStableGroups) or gained one (newAssignments).
- * Untouched groups keep their cached best representative unchanged.
+ * if it lost a member (filterStableGroups, upstream in incrementalAssignEntry)
+ * or gained one (newAssignments). Untouched groups keep their cached best
+ * representative unchanged.
+ *
+ * updatedStableGroups (this run's comprehensive, current group-membership
+ * file) is passed so identifyTouchedGroups.bash can filter droppedMemberGroups
+ * against it before unioning with gainedGroups -- a dropped-member group is
+ * only genuinely "touched" if it still appears there under its own ID; one
+ * that dissolved entirely (dropped below 2 members) has no fresh best rep to
+ * compute and must never land in touchedGroups.txt (confirmed via a live
+ * run: 634 of 959 droppedMemberGroups.txt entries were dissolved,
+ * zero-footprint groups that would otherwise get a dangling group-ID-rename
+ * entry downstream in ApiCommonWorkflow).
  */
 process identifyTouchedGroups {
   // Published so ApiCommonWorkflow's late group-ID rename pass (after this whole
@@ -177,6 +59,11 @@ process identifyTouchedGroups {
  */
 process splitTouchedGroupFastas {
   container = 'rdemko2332/orthofinder:latest'
+
+  // Published so reassignmentCentroidEntry/reassignmentDistanceEntry can be pointed at
+  // this directory directly on the incremental path -- it already mixes OG and OGR
+  // touched groups together, which is exactly the shape those entries need.
+  publishDir "$params.outputDir", mode: "copy"
 
   input:
     path groupFile
@@ -242,6 +129,15 @@ process findBestRepresentativesForTouchedGroups {
  * Merge freshly-recomputed touched-group representatives into the previous
  * run's cached best-representative mapping, split back into core/residual.
  *
+ * touchedGroups (the full touched-groups list, not just touchedBestReps'
+ * own content) is passed so a touched group that lost every member this run
+ * (filterStableGroups.pl drops a group entirely once it has zero stable
+ * members left) gets its stale cached row dropped with nothing put back,
+ * rather than sailing through the merge unchanged just because it was never
+ * successfully recomputed into touchedBestReps.txt. Confirmed via a live
+ * run's QA: mergedResidualBestReps.txt had 3025 entries against only 2391
+ * actual OGR groups in updatedStableGroups.txt before this fix.
+ *
  * Both outputs are published, mapping-format ("groupId\tseqId") equivalents
  * of the persistent cache's coreBestReps.txt/residualBestReps.txt -- nothing
  * else in this run produces that shape (coreBestReps.fasta/bestReps.fasta
@@ -290,74 +186,39 @@ process splitTouchedBestRepsByType {
 }
 
 
-workflow incrementalWorkflow {
+/**
+ * Recompute best representatives and group stats/intra-group blast values
+ * for every group that gained or lost a member in incrementalAssignEntry --
+ * independent of residual clustering (never reads anything the leftover
+ * OrthoFinder run produces), so this can run in parallel with residualEntry
+ * rather than waiting on it.
+ */
+workflow incrementalTouchedGroupsWorkflow {
   take:
-    changedOrNewProteomeDir  // tarball of changed/removed/new-organism proteomes, one fasta per organism
-    previousFullProteome     // cached combined core+peripheral+residual proteome fasta from the previous run
-    cachedCoreBestReps       // cached best representative per core+peripheral group
-    cachedResidualBestReps   // cached best representative per residual group
-    cachedCoreStats          // cached core-only group stats, carried through unchanged (see below)
-    cachedPeripheralStats    // cached core+peripheral group stats
-    cachedIntraGroupBlastFile // cached intra-group (core+peripheral) blast values
-    cachedResidualStats      // cached residual group stats
+    updatedStableGroups        // incrementalAssignEntry output
+    droppedMemberGroups        // incrementalAssignEntry output
+    groupAssignments           // incrementalAssignEntry output (newAssignments.txt)
+    changedOrNewProteomesFasta // incrementalAssignEntry output
+    fullProteome                // incrementalAssignEntry output (merged previous+current proteome)
+    previousFullProteome       // same cached param incrementalAssignEntry took, unmodified by it
+    cachedCoreBestReps         // cached best representative per core+peripheral group
+    cachedResidualBestReps     // cached best representative per residual group
+    cachedCoreStats            // cached core-only group stats, carried through unchanged (see below)
+    cachedPeripheralStats      // cached core+peripheral group stats
+    cachedIntraGroupBlastFile  // cached intra-group (core+peripheral) blast values
+    cachedResidualStats        // cached residual group stats
     cachedIntraResidualGroupBlastFile // cached intra-residual-group blast values
 
   main:
-    // Organism identity for everything reprocessed this run -- extends the
-    // persisted map so the next incremental run can filter by organism too.
-    uncompressed = uncompressChangedFastas(changedOrNewProteomeDir)
-
-    stable = filterStableGroups(params.fullGroupFile,
-                                params.residualGroupFile,
-                                params.proteinToOrganism,
-                                params.outdatedOrganisms)
-
-    similarities = incrementalDiamond(uncompressed.proteomes.flatten(),
-                                      params.stableGroupsDatabase,
-                                      params.orthoFinderDiamondOutputFields)
-
-    assignResults = assignToStableGroups(similarities.similarities,
-                                         similarities.fasta,
-                                         stable.stableGroups.collect())
-
-    // Per organism, split into "matched an existing stable group" vs "still
-    // unassigned" (X) -- reusing the exact same core-vs-residual split logic
-    // peripheralWorkflow already uses.
-    split = splitAssignedAndResidual(assignResults.groups, assignResults.fasta)
-
-    unassignedFasta = split.residualFasta.collectFile(name: 'unassigned.fasta', storeDir: params.outputDir)
-
-    // Peripheral-cache counterpart of unassigned.fasta above: sequences that
-    // *did* match an existing stable group this run. Not read by any loader
-    // (same as the full-rebuild path's own peripherals.fasta), but published
-    // so the persistent-cache-update step has a fresh copy to offer, same as
-    // residuals.fasta.
-    assignedFasta = split.peripheralFasta.collectFile(name: 'peripherals.fasta', storeDir: params.outputDir)
-
-    groupAssignments = assignResults.groups.collectFile(name: 'newAssignments.txt', storeDir: params.outputDir)
-
-    updatedStableGroups = mergeAssignedIntoStableGroups(stable.stableGroups, groupAssignments)
-
-    uncompressed.proteinToOrganism.collectFile(name: 'proteinToOrganism.tsv', storeDir: params.outputDir)
-
     // Recompute best representatives only for groups whose membership actually
     // changed (lost or gained a member); every other group keeps its cached
     // representative unchanged -- avoids recomputing intra-group similarity
     // for the whole core+peripheral+residual group set every run.
-    touchedGroups = identifyTouchedGroups(stable.droppedMemberGroups, groupAssignments, updatedStableGroups)
-
-    // Strip a reprocessed organism's stale entries out of the cached
-    // proteome first, so combining it with this run's current proteomes
-    // replaces that organism's content instead of accumulating both.
-    filteredPreviousProteome = filterPreviousProteomeByOutdatedOrganisms(previousFullProteome,
-                                                                         params.proteinToOrganism,
-                                                                         params.outdatedOrganisms)
-
-    currentFullProteome = combineProteomes(filteredPreviousProteome, uncompressed.combinedProteomesFasta)
+    touchedGroups = identifyTouchedGroups(droppedMemberGroups, groupAssignments, updatedStableGroups)
 
     touchedGroupFastas = splitTouchedGroupFastas(updatedStableGroups,
                                                  touchedGroups,
-                                                 uncompressed.combinedProteomesFasta,
+                                                 changedOrNewProteomesFasta,
                                                  previousFullProteome)
 
     touchedGroupSimsList = selfDiamondGroup(touchedGroupFastas.flatten().collate(100), params.orthoFinderDiamondOutputFields).flatten()
@@ -369,8 +230,8 @@ workflow incrementalWorkflow {
 
     mergedBestReps = mergeBestReps(cachedCoreBestReps, cachedResidualBestReps, touchedBestRepsResults.bestReps, touchedGroups)
 
-    makeCoreBestRepresentativesFasta(mergedBestReps.core, currentFullProteome)
-    makeResidualBestRepresentativesFasta(mergedBestReps.residual, currentFullProteome)
+    makeCoreBestRepresentativesFasta(mergedBestReps.core, fullProteome)
+    makeResidualBestRepresentativesFasta(mergedBestReps.residual, fullProteome)
 
     // A touched group can be core/peripheral (OG) or residual (OGR) -- core
     // and residual stats/blast-value files are separate caches with separate
@@ -416,8 +277,8 @@ workflow incrementalWorkflow {
     // residual side -- covers pre-existing residual groups that gained a
     // member this run (brand-new residual groups formed from the leftover
     // unassigned (X) sequences get their own stats from the chained
-    // postResidualEntry run below, and are combined with this file's output
-    // downstream in the ApiCommonWorkflow XML).
+    // postResidualEntry run downstream, and are combined with this file's
+    // output downstream in the ApiCommonWorkflow XML).
     touchedResidualStats = calculateResidualStatsForTouched(touchedRepsByType.residual,
                                                              touchedGroupSims,
                                                              updatedStableGroups,
@@ -431,10 +292,13 @@ workflow incrementalWorkflow {
     mergedIntraResidualGroupBlastFile = mergeIntraResidualGroupBlastByGroupId(cachedIntraResidualGroupBlastFile, touchedGroups, touchedIntraResidualGroupBlastFile)
     mergedIntraResidualGroupBlastFile.collectFile(name: 'mergedIntraResidualGroupBlastFile.tsv', storeDir: params.outputDir)
 
-    // Only the true leftovers (X) go through OrthoFinder clustering, via the
-    // existing, unmodified residual workflow -- a small set instead of the
-    // full accumulated residual pool.
-    residualTarball = createCompressedResidualFastaDir(unassignedFasta, uncompressed.proteomeDir.collect())
-
-    residualWorkflow(residualTarball.fastaDir)
+  emit:
+    touchedGroups
+    touchedGroupFastas
+    mergedCoreBestReps = mergedBestReps.core
+    mergedResidualBestReps = mergedBestReps.residual
+    mergedPeripheralStats
+    mergedIntraGroupBlastFile
+    mergedResidualStats
+    mergedIntraResidualGroupBlastFile
 }

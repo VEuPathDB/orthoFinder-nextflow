@@ -394,3 +394,24 @@ process calculateGroupStats {
   script:
     template 'calculateGroupStats.bash'
 }
+
+/**
+* Per-group distance-to-centroid summary stats. Defined once here and
+* `include`'d twice (aliased) by reassignmentDistance.nf, since a DSL2
+* process can only be invoked once per importing workflow scope -- this
+* needs to run on both the old-centroid distances and the new-centroid
+* distances.
+*/
+process calculateCentroidDistanceStats {
+  container = 'rdemko2332/orthofinder:latest'
+
+  input:
+    path blastFile
+    path groupsFile
+
+  output:
+    path 'distance_stats.txt'
+
+  script:
+    template 'calculateCentroidDistanceStats.bash'
+}
