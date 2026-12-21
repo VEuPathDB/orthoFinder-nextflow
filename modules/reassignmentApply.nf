@@ -16,7 +16,7 @@ include { splitTouchedBestRepsByType } from './incrementalTouchedGroups.nf'
 * of producing the correct empty result.
 */
 process extractTouchedGroupsFromReassignments {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path reassignments
@@ -31,7 +31,7 @@ process extractTouchedGroupsFromReassignments {
 }
 
 process extractFlaggedFasta {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path flaggedProteins
@@ -76,7 +76,7 @@ process globalFlaggedSearchDiamond {
 * + sort at the shell level instead.
 */
 process sortMergeFlaggedHits {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   publishDir "$params.outputDir", mode: 'copy'
 
@@ -94,7 +94,7 @@ process sortMergeFlaggedHits {
 }
 
 process compareExponentsAndDecideReassignment {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   publishDir "$params.outputDir", mode: 'copy'
 
@@ -111,7 +111,7 @@ process compareExponentsAndDecideReassignment {
 }
 
 process applyReassignments {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   publishDir "$params.outputDir", mode: 'copy'
 
@@ -128,7 +128,7 @@ process applyReassignments {
 }
 
 process splitReassignmentGroupFastas {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path groupFile
@@ -143,7 +143,7 @@ process splitReassignmentGroupFastas {
 }
 
 process buildCentroidComparisonReport {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   publishDir "$params.outputDir", mode: 'copy'
 

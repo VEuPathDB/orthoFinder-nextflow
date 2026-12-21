@@ -10,7 +10,7 @@ include { mergeByGroupId } from './shared.nf'
 *   >exactCentroidLimit   -- two-round sampling bucket
 */
 process classifyGroupsForRecompute {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path fastas
@@ -29,7 +29,7 @@ process classifyGroupsForRecompute {
 * appending one TSV row and one new-centroid fasta record per group.
 */
 process computeGroupCentroids {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path fastas

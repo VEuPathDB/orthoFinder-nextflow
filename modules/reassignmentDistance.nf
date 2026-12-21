@@ -11,7 +11,7 @@ include { calculateCentroidDistanceStats as calculateNewCentroidDistanceStats } 
 * group (core+peripheral+residual).
 */
 process mergeCoreAndResidualCentroids {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   publishDir "$params.outputDir", mode: 'copy'
 
@@ -29,7 +29,7 @@ process mergeCoreAndResidualCentroids {
 }
 
 process makeSeqToGroupMap {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path groupFile
@@ -48,7 +48,7 @@ process makeSeqToGroupMap {
 * rather than one per group.
 */
 process distanceToOwnCentroidDiamond {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path fastas
@@ -64,7 +64,7 @@ process distanceToOwnCentroidDiamond {
 }
 
 process filterDistanceToOwnCentroidHits {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path batchHits
@@ -89,7 +89,7 @@ process filterDistanceToOwnCentroidHits {
 * upstream batches had already completed).
 */
 process sortNewDistances {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   publishDir "$params.outputDir", mode: 'copy'
 
@@ -116,7 +116,7 @@ process sortNewDistances {
 * never eligible, regardless of which group they're currently in.
 */
 process extractMovableProteinIds {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path peripheralFasta
@@ -130,7 +130,7 @@ process extractMovableProteinIds {
 }
 
 process flagProteinsByDistance {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   publishDir "$params.outputDir", mode: 'copy'
 
@@ -158,7 +158,7 @@ process flagProteinsByDistance {
 * proteins the next stage has to globally search.
 */
 process filterGroupFileToTouchedGroups {
-  container 'rdemko2332/orthofinder:latest'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path groupFile
