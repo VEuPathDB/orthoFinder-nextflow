@@ -58,7 +58,7 @@ process identifyTouchedGroups {
  * previous run's cached full proteome (for members that didn't change).
  */
 process splitTouchedGroupFastas {
-  container = 'veupathdb/orthofinder:1.9.98'
+  container 'veupathdb/orthofinder:1.9.98'
 
   // Published so reassignmentCentroidEntry/reassignmentDistanceEntry can be pointed at
   // this directory directly on the incremental path -- it already mixes OG and OGR
@@ -109,7 +109,7 @@ process selfDiamondGroup {
  * up a singleton (no pairwise data at all).
  */
 process findBestRepresentativesForTouchedGroups {
-  container = 'veupathdb/orthofinder:1.9.98'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path simFiles

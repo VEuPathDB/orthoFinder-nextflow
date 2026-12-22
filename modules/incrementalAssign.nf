@@ -23,7 +23,7 @@ include { makeResidualAndPeripheralFastas as splitAssignedAndResidual;
  * @return droppedMemberGroups groups that lost >=1 member (need a new best rep)
  */
 process filterStableGroups {
-  container = 'veupathdb/orthofinder:1.9.98'
+  container 'veupathdb/orthofinder:1.9.98'
 
   publishDir "$params.outputDir", mode: "copy"
 
@@ -53,7 +53,7 @@ process filterStableGroups {
  * of those stale, no-longer-valid IDs as its answer.
  */
 process filterPreviousProteomeByOutdatedOrganisms {
-  container = 'veupathdb/orthofinder:1.9.98'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path previousFullProteome
@@ -98,7 +98,7 @@ process incrementalDiamond {
  * sequence with no hit at all.
  */
 process assignToStableGroups {
-  container = 'veupathdb/orthofinder:1.9.98'
+  container 'veupathdb/orthofinder:1.9.98'
 
   input:
     path diamondInput
@@ -118,7 +118,7 @@ process assignToStableGroups {
  * Merge newly-assigned sequences into the filtered stable groups file.
  */
 process mergeAssignedIntoStableGroups {
-  container = 'veupathdb/orthofinder:1.9.98'
+  container 'veupathdb/orthofinder:1.9.98'
 
   publishDir "$params.outputDir", mode: "copy"
 
